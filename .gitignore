@@ -1,1 +1,4 @@
 .DS_Store
+
+# TensorBoard logs
+Assignment2/*/results/tensorboard/

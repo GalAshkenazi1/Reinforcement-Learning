@@ -8,5 +8,6 @@ dependencies = [
     "gymnasium[toy-text]>=1.4.0",
     "matplotlib>=3.11.2",
     "numpy<2",
+    "tensorboard>=2.22.0",
     "torch==2.2.2",
 ]

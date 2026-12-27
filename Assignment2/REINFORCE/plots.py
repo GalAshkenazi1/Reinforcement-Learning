@@ -26,9 +26,10 @@ def _moving_average(values, window):
 
 
 def plot_loss_per_step(losses, window=50, filename="loss_per_step.png", out_dir=None,
-                       label="REINFORCE", quantity="Loss"):
+                       label="REINFORCE", quantity="Loss", per="training step", log=False):
     """losses: value of `quantity` at every training (gradient) step; REINFORCE does one step per episode.
-    Raw values are drawn faintly, with a moving average over `window` steps on top."""
+    Raw values are drawn faintly, with a moving average over `window` steps on top.
+    per: what one value belongs to, for agents that are not plotted per training step."""
     fig, ax = plt.subplots(figsize=(10, 4))
     steps = np.arange(1, len(losses) + 1)
     ax.plot(steps, losses, linewidth=0.5, alpha=0.4, label=quantity)
@@ -38,8 +39,10 @@ def plot_loss_per_step(losses, window=50, filename="loss_per_step.png", out_dir=
         ax.plot(steps[window - 1:], avg, linewidth=1.5, label=f"Moving average ({window})")
         ax.legend()
 
-    ax.set_title(f"{label} {quantity[0].lower() + quantity[1:]} per training step")
-    ax.set_xlabel("Training step")
+    ax.set_title(f"{label} {quantity[0].lower() + quantity[1:]} per {per}")
+    ax.set_xlabel(per.split(" (")[0].capitalize())
+    if log:
+        ax.set_yscale("log")
     ax.set_ylabel(quantity)
     ax.grid(alpha=0.3)
     _save(fig, filename, out_dir)
@@ -75,23 +78,31 @@ def _finish(fig, ax, title, xlabel, ylabel, filename, out_dir):
     _save(fig, filename, out_dir)
 
 
-def plot_mean_curves(curves, window, title, ylabel, filename, hline=None, ylim=None, out_dir=None):
+def plot_mean_curves(curves, window, title, ylabel, filename, hline=None, ylim=None, out_dir=None, log=False):
     """curves: {agent: one list per seed}. Every seed is smoothed with a moving average over `window`
-    episodes; the line is the mean over seeds and the band is +- one std over seeds."""
+    episodes; the line is the mean over seeds and the band is +- one std over seeds.
+    log: logarithmic y axis, with the median and the 25-75% range instead (mean - std can be negative)."""
     fig, ax = plt.subplots(figsize=(10, 4))
     for label, seeds in curves.items():
         w = window if len(seeds[0]) >= window else 1
         smooth = np.array([np.convolve(s, np.ones(w) / w, mode="valid") for s in seeds])
         x = np.arange(w, len(seeds[0]) + 1)
-        mean, std = smooth.mean(axis=0), smooth.std(axis=0)
-        line, = ax.plot(x, mean, linewidth=1.8, label=label)
-        ax.fill_between(x, mean - std, mean + std, color=line.get_color(), alpha=0.2, linewidth=0)
+        if log:
+            low, mid, high = np.percentile(smooth, [25, 50, 75], axis=0)
+        else:
+            mid, std = smooth.mean(axis=0), smooth.std(axis=0)
+            low, high = mid - std, mid + std
+        line, = ax.plot(x, mid, linewidth=1.8, label=label)
+        ax.fill_between(x, low, high, color=line.get_color(), alpha=0.2, linewidth=0)
     if hline:
         ax.axhline(hline[0], color="gray", linestyle="--", linewidth=1, label=hline[1])
     if ylim:
         ax.set_ylim(*ylim)
+    if log:
+        ax.set_yscale("log")
     ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.16), ncol=3)  # below, so it hides no data
-    title = f"{title}\n(moving average over {w} episodes, mean ± std over {len(seeds)} seeds)"
+    spread = "median and 25-75% range" if log else "mean ± std"
+    title = f"{title}\n(moving average over {w} episodes, {spread} over {len(seeds)} seeds)"
     _finish(fig, ax, title, "Episode", ylabel, filename, out_dir)
 
 
@@ -138,24 +149,25 @@ def plot_gradient_variance(variances, filename, out_dir=None):
             "Training episode", "Total variance (log scale)", filename, out_dir)
 
 
-def plot_lr_sweep(rows, filename, out_dir=None):
-    """rows: {agent: one summary row per learning rate}."""
+def plot_lr_sweep(rows, filename, out_dir=None, key="lr", xlabel="Learning rate"):
+    """rows: {bar label: one summary row per learning rate}; `key` is the summary column shown on the x axis."""
     fig, axes = plt.subplots(1, 2, figsize=(10, 4))
+    spacing = 0.7 / len(rows)
     for i, (label, agent_rows) in enumerate(rows.items()):
-        x = np.arange(len(agent_rows)) + (i - 0.5) * 0.35
-        axes[0].bar(x, [100 * r["solved_seeds"] / r["seeds"] for r in agent_rows], 0.33, label=label)
-        axes[1].bar(x, [r["last100_mean_mean"] for r in agent_rows], 0.33, label=label,
+        x = np.arange(len(agent_rows)) + (i - (len(rows) - 1) / 2) * spacing
+        axes[0].bar(x, [100 * r["solved_seeds"] / r["seeds"] for r in agent_rows], spacing - 0.02, label=label)
+        axes[1].bar(x, [r["last100_mean_mean"] for r in agent_rows], spacing - 0.02, label=label,
                     yerr=[r["last100_mean_std"] for r in agent_rows], capsize=3)
     for ax, title, ylabel, top in ((axes[0], "Seeds solved", "Seeds solved (%)", 105),
                                    (axes[1], "Final training reward (mean ± std)", "Reward, last 100 episodes", None)):
-        ax.set_xticks(range(len(agent_rows)), [f"{r['lr']:g}" for r in agent_rows])
+        ax.set_xticks(range(len(agent_rows)), [f"{r[key]:g}" for r in agent_rows])
         ax.set_title(title)
-        ax.set_xlabel("Learning rate")
+        ax.set_xlabel(xlabel)
         ax.set_ylabel(ylabel)
         ax.set_ylim(0, top)
         ax.grid(alpha=0.3, axis="y")
         ax.set_axisbelow(True)
     handles, labels = axes[0].get_legend_handles_labels()
-    fig.legend(handles, labels, loc="lower center", ncol=2, bbox_to_anchor=(0.5, -0.06))
+    fig.legend(handles, labels, loc="lower center", ncol=len(rows), bbox_to_anchor=(0.5, -0.06))
     fig.tight_layout()
     _save(fig, filename, out_dir)
