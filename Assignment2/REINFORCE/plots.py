@@ -149,8 +149,8 @@ def plot_gradient_variance(variances, filename, out_dir=None):
             "Training episode", "Total variance (log scale)", filename, out_dir)
 
 
-def plot_lr_sweep(rows, filename, out_dir=None, key="lr", xlabel="Learning rate"):
-    """rows: {bar label: one summary row per learning rate}; `key` is the summary column shown on the x axis."""
+def plot_lr_sweep(rows, filename, out_dir=None):
+    """rows: {bar label: one summary row per learning rate}"""
     fig, axes = plt.subplots(1, 2, figsize=(10, 4))
     spacing = 0.7 / len(rows)
     for i, (label, agent_rows) in enumerate(rows.items()):
@@ -160,14 +160,48 @@ def plot_lr_sweep(rows, filename, out_dir=None, key="lr", xlabel="Learning rate"
                     yerr=[r["last100_mean_std"] for r in agent_rows], capsize=3)
     for ax, title, ylabel, top in ((axes[0], "Seeds solved", "Seeds solved (%)", 105),
                                    (axes[1], "Final training reward (mean ± std)", "Reward, last 100 episodes", None)):
-        ax.set_xticks(range(len(agent_rows)), [f"{r[key]:g}" for r in agent_rows])
+        ax.set_xticks(range(len(agent_rows)), [f"{r['lr']:g}" for r in agent_rows])
         ax.set_title(title)
-        ax.set_xlabel(xlabel)
+        ax.set_xlabel("Learning rate")
         ax.set_ylabel(ylabel)
         ax.set_ylim(0, top)
         ax.grid(alpha=0.3, axis="y")
         ax.set_axisbelow(True)
     handles, labels = axes[0].get_legend_handles_labels()
     fig.legend(handles, labels, loc="lower center", ncol=len(rows), bbox_to_anchor=(0.5, -0.06))
+    fig.tight_layout()
+    _save(fig, filename, out_dir)
+
+
+def plot_lr_heatmap(rows, filename, out_dir=None):
+    """rows: one summary row per pair of actor and critic learning rates. Every cell shows its value, so 0 is
+    visible too; a pair that was not run is an empty cell."""
+    actors = sorted({r["lr_actor"] for r in rows})
+    critics = sorted({r["lr_critic"] for r in rows})
+    fig, axes = plt.subplots(1, 2, figsize=(10, 4))
+    for ax, title, top, value, text in (
+            (axes[0], "Seeds solved (%)", 100, lambda r: 100 * r["solved_seeds"] / r["seeds"],
+             lambda r: f"{100 * r['solved_seeds'] / r['seeds']:.0f}%\n({r['solved_seeds']} of {r['seeds']})"),
+            (axes[1], "Reward, last 100 training episodes (mean ± std)", 500, lambda r: r["last100_mean_mean"],
+             lambda r: f"{r['last100_mean_mean']:.0f}\n± {r['last100_mean_std']:.0f}")):
+        grid = np.full((len(actors), len(critics)), np.nan)
+        for r in rows:
+            i, j = actors.index(r["lr_actor"]), critics.index(r["lr_critic"])
+            grid[i, j] = value(r)
+            ax.text(j, i, text(r), ha="center", va="center", fontsize=11,
+                    color="white" if grid[i, j] > 0.55 * top else "black")
+        image = ax.imshow(grid, cmap="Blues", vmin=0, vmax=top, aspect="auto")
+        ax.set_xticks(range(len(critics)), [f"{lr:g}" for lr in critics])
+        ax.set_yticks(range(len(actors)), [f"{lr:g}" for lr in actors])
+        # white gaps between the cells
+        ax.set_xticks(np.arange(len(critics) - 1) + 0.5, minor=True)
+        ax.set_yticks(np.arange(len(actors) - 1) + 0.5, minor=True)
+        ax.grid(which="minor", color="white", linewidth=2)
+        ax.tick_params(which="both", length=0)
+        ax.spines[:].set_visible(False)
+        ax.set_title(title, fontsize=11)
+        ax.set_xlabel("Critic learning rate")
+        ax.set_ylabel("Actor learning rate")
+        fig.colorbar(image, ax=ax)
     fig.tight_layout()
     _save(fig, filename, out_dir)

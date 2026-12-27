@@ -135,9 +135,7 @@ def report(sweep, pair_runs, reinforce_runs, results_dir, figures_dir):
     if len(sweep) > 1:
         rows = [summarize(runs, ("agent", *LR_PAIR)) for runs in sweep.values()]
         write_csv(rows, os.path.join(results_dir, "summary.csv"))
-        bars = {f"Critic lr {lr:g}": [r for r in rows if r["lr_critic"] == lr]
-                for lr in sorted({r["lr_critic"] for r in rows})}
-        plots.plot_lr_sweep(bars, "actor_critic_learning_rates.png", key="lr_actor", xlabel="Actor learning rate", **out)
+        plots.plot_lr_heatmap(rows, "actor_critic_learning_rates.png", **out)
 
     # Training curves of the first seed, in the style of Section 1
     run = list(pair_runs.values())[-1][0]
